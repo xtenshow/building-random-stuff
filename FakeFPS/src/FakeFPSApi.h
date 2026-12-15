@@ -1,5 +1,10 @@
 #pragma once
 
+#ifdef restrict
+#undef restrict
+#endif
+#define restrict
+
 // Minimal declarations required by FakeFPS. Avoids pulling the full Windows SDK
 // headers into this legacy SAMPFUNCS plugin build.
 #include <cstddef>
