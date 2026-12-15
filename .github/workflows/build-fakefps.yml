@@ -29,7 +29,7 @@ jobs:
         shell: pwsh
         run: |
           $sdk = Join-Path $env:GITHUB_WORKSPACE 'sf-sdk/SAMPFUNCS/(for developers)/SAMPFUNCS SDK/SF Plugin Template/SFPlugin'
-          cmake -S FakeFPS -B build -A Win32 -DCMAKE_SYSTEM_VERSION=10.0.20348.0 "-DSF_SDK_ROOT=$sdk"
+          cmake -S FakeFPS -B build -A Win32 -DCMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION=10.0.20348.0 "-DSF_SDK_ROOT=$sdk"
 
       - name: Build FakeFPS
         run: cmake --build build --config Release
