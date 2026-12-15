@@ -205,5 +205,5 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
         DisableThreadLibraryCalls(module);
         gSf.initPlugin(MainLoop, module);
     }
-    return TRUE;
+    return 1;
 }
