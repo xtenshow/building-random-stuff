@@ -1,0 +1,42 @@
+name: Build FakeFPS ASI
+
+on:
+  push:
+    paths:
+      - "FakeFPS/**"
+      - ".github/workflows/build-fakefps.yml"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout FakeFPS
+        uses: actions/checkout@v4
+
+      - name: Checkout SAMPFUNCS SDK
+        uses: actions/checkout@v4
+        with:
+          repository: ins1x/samp-essentials
+          ref: main
+          path: sf-sdk
+
+      - name: Configure x86 build
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:GITHUB_WORKSPACE 'sf-sdk/SAMPFUNCS/(for developers)/SAMPFUNCS SDK/SF Plugin Template/SFPlugin'
+          cmake -S FakeFPS -B build -A Win32 "-DSF_SDK_ROOT=$sdk"
+
+      - name: Build FakeFPS
+        run: cmake --build build --config Release
+
+      - name: Upload ASI
+        uses: actions/upload-artifact@v4
+        with:
+          name: FakeFPS-ASI
+          path: build/out/FakeFPS.asi
+          if-no-files-found: error
