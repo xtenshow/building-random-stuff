@@ -1,7 +1,3 @@
-#ifdef restrict
-#undef restrict
-#endif
-#include <Windows.h>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -10,7 +6,7 @@
 #include <string>
 #include <stdexcept>
 
-#include "SAMPFUNCS_API.h"
+#include "FakeFPSApi.h"
 
 namespace
 {
