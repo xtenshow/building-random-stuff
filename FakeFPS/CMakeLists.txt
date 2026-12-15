@@ -23,7 +23,7 @@ target_compile_definitions(FakeFPS PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 set_property(TARGET FakeFPS PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 set_target_properties(FakeFPS PROPERTIES
     PREFIX ""
-    SUFFIX ".asi"
+    SUFFIX ".sf"
     OUTPUT_NAME "FakeFPS"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
