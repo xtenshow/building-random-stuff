@@ -14,7 +14,8 @@
 using BYTE = unsigned char;
 using DWORD = std::uint32_t;
 using BOOL = int;
-using HMODULE = void*;
+struct HINSTANCE__;
+using HMODULE = HINSTANCE__*;
 using LPCSTR = const char*;
 using LPCVOID = const void*;
 using LPVOID = void*;
