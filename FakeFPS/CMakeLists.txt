@@ -16,7 +16,7 @@ endif()
 add_library(FakeFPS SHARED src/FakeFPS.cpp)
 target_include_directories(FakeFPS PRIVATE "${SF_SDK_ROOT}/SFAPI")
 target_link_directories(FakeFPS PRIVATE "${SF_SDK_ROOT}/SFAPI")
-target_link_libraries(FakeFPS PRIVATE SAMPFUNCS)
+target_link_libraries(FakeFPS PRIVATE SAMPFUNCS kernel32)
 
 target_compile_features(FakeFPS PRIVATE cxx_std_14)
 target_compile_definitions(FakeFPS PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX SAMPFUNCS_API=__declspec(dllimport))
