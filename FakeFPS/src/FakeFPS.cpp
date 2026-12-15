@@ -1,3 +1,6 @@
+#ifdef restrict
+#undef restrict
+#endif
 #include <Windows.h>
 #include <atomic>
 #include <cstdint>
@@ -5,6 +8,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <stdexcept>
 
 #include "SAMPFUNCS_API.h"
 
@@ -17,7 +21,7 @@ namespace
     constexpr uintptr_t kFpsObjectRva = 0x00117250;
     constexpr uintptr_t kFpsValueOffset = 0x08;
     constexpr DWORD kRangeChangeIntervalMs = 250;
-    constexpr int kMaxAcceptedFps = 10000;
+    constexpr int kMaxAcceptedFps = 16777216; // largest range of consecutive exact integers in IEEE-754 float
 
     SAMPFUNCS gSf;
     HMODULE gSelf = nullptr;
@@ -131,7 +135,7 @@ namespace
         }
         catch (...)
         {
-            Log("Invalid value. Use whole numbers from 0 to 10000; max must be >= min.");
+            Log("Invalid value. Use whole numbers from 0 to 16777216; max must be >= min.");
         }
     }
 
