@@ -18,7 +18,9 @@ namespace
     // exactly representable from 0 through 2^24.
     constexpr int kMaxAcceptedFps = 16777216;
 
-    SAMPFUNCS gSf;
+    // Match the official SAMPFUNCS SDK plugin template: allocate the API object
+    // with value-initialization before calling initPlugin.
+    SAMPFUNCS* gSf = new SAMPFUNCS();
     volatile int gEnabled = 0;
     volatile int gMinimum = 0;
     volatile int gMaximum = 0;
@@ -30,7 +32,7 @@ namespace
 
     void Log(const char* message)
     {
-        gSf.LogConsole("[FakeFPS] %s", message);
+        if (gSf) gSf->LogConsole("[FakeFPS] %s", message);
     }
 
     void SkipSpaces(const char** cursor)
@@ -158,8 +160,8 @@ namespace
         static bool registered = false;
         if (!registered)
         {
-            gSf.registerConsoleCommand("fakefps", SetTargetFromCommand);
-            gSf.setConsoleCommandDescription(
+            gSf->registerConsoleCommand("fakefps", SetTargetFromCommand);
+            gSf->setConsoleCommandDescription(
                 "fakefps",
                 "Set built-in SAMPFUNCS FPS value: fakefps <value> | <min> <max> | off");
             registered = true;
@@ -203,7 +205,7 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
     if (reason == 1 /* DLL_PROCESS_ATTACH */)
     {
         DisableThreadLibraryCalls(module);
-        gSf.initPlugin(MainLoop, module);
+        if (gSf) gSf->initPlugin(MainLoop, module);
     }
     return 1;
 }
