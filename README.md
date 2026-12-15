@@ -9,7 +9,7 @@ It does not draw its own counter. It writes the float read by SAMPFUNCS' existin
 Open the SAMPFUNCS console and enter:
 
 - `fakefps 1020` — hold the displayed value at exactly 1020.
-- `fakefps 1020 1500` — choose an integer from 1020 through 1500, inclusive, and change it every 250 ms.
+- `fakefps 1020 1500` — choose an integer from 1020 through 1500, inclusive, and change it every 250 ms. There is no arbitrary 10,000-FPS cap; the maximum exact whole-number value is 16,777,216 because the built-in counter stores its value as a 32-bit float.
 - `fakefps off` — stop forcing the value and allow the live value to return.
 
 Continue using the original `fps` command to toggle the original indicator.
