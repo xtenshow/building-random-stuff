@@ -1,39 +1,68 @@
-#include <atomic>
-#include <cstdint>
-#include <cstring>
-#include <random>
-#include <sstream>
-#include <string>
-#include <stdexcept>
-
 #include "FakeFPSApi.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 
 namespace
 {
-    // Reverse-engineered from the user's SAMPFUNCS.asi:
-    // 0x1002FB80: fld dword ptr [ecx+8]; ret
-    // 0x10117250 is the object passed as ECX by the built-in getfps command.
+    // Exact build-specific offsets verified against the supplied
+    // SAMPFUNCS 5.4.1-final rel.21 binary.
     constexpr uintptr_t kFpsGetterRva = 0x0002FB80;
     constexpr uintptr_t kFpsObjectRva = 0x00117250;
     constexpr uintptr_t kFpsValueOffset = 0x08;
     constexpr DWORD kRangeChangeIntervalMs = 250;
-    constexpr int kMaxAcceptedFps = 16777216; // largest range of consecutive exact integers in IEEE-754 float
+    // The SAMPFUNCS getter reads an IEEE-754 32-bit float. Every integer is
+    // exactly representable from 0 through 2^24.
+    constexpr int kMaxAcceptedFps = 16777216;
 
     SAMPFUNCS gSf;
-    HMODULE gSelf = nullptr;
-
-    std::atomic<bool> gEnabled{ false };
-    std::atomic<int> gMinimum{ 0 };
-    std::atomic<int> gMaximum{ 0 };
+    volatile int gEnabled = 0;
+    volatile int gMinimum = 0;
+    volatile int gMaximum = 0;
 
     float* gFpsValue = nullptr;
     DWORD gLastRangeChange = 0;
     int gCurrentFakeValue = 0;
-    std::mt19937 gRandom{};
+    std::uint32_t gRandomState = 0xA341316Cu;
 
     void Log(const char* message)
     {
         gSf.LogConsole("[FakeFPS] %s", message);
+    }
+
+    void SkipSpaces(const char** cursor)
+    {
+        while (**cursor == ' ' || **cursor == '\t' || **cursor == '\r' || **cursor == '\n')
+            ++(*cursor);
+    }
+
+    bool ParseFps(const char** cursor, int* value)
+    {
+        SkipSpaces(cursor);
+        if (**cursor < '0' || **cursor > '9')
+            return false;
+
+        std::uint32_t parsed = 0;
+        while (**cursor >= '0' && **cursor <= '9')
+        {
+            parsed = parsed * 10u + static_cast<std::uint32_t>(**cursor - '0');
+            if (parsed > static_cast<std::uint32_t>(kMaxAcceptedFps))
+                return false;
+            ++(*cursor);
+        }
+
+        *value = static_cast<int>(parsed);
+        return true;
+    }
+
+    std::uint32_t NextRandom()
+    {
+        // Small local PRNG; no external dependency and no rendering impact.
+        gRandomState = gRandomState * 1664525u + 1013904223u;
+        return gRandomState;
     }
 
     float* ResolveBuiltInFpsValue()
@@ -42,11 +71,10 @@ namespace
         if (!sfModule)
             return nullptr;
 
-        const auto base = reinterpret_cast<uintptr_t>(sfModule);
+        const auto base = reinterpret_cast<std::uintptr_t>(sfModule);
         const auto getter = reinterpret_cast<const BYTE*>(base + kFpsGetterRva);
 
-        // Hard guard: refuse to write unless the exact getter bytes match the
-        // analyzed SAMPFUNCS 5.4.1-final rel.21 binary.
+        // Only modify the exact SAMPFUNCS build analyzed from the uploaded file.
         const BYTE expected[] = { 0xD9, 0x41, 0x08, 0xC3 };
         if (std::memcmp(getter, expected, sizeof(expected)) != 0)
             return nullptr;
@@ -65,74 +93,64 @@ namespace
         return value;
     }
 
-    void SetTargetFromCommand(std::string params)
+    void __stdcall SetTargetFromCommand(std::string params)
     {
-        std::istringstream input(params);
-        std::string first;
-        std::string second;
-        std::string extra;
+        const char* cursor = params.c_str();
+        SkipSpaces(&cursor);
 
-        if (!(input >> first))
+        if (std::strncmp(cursor, "off", 3) == 0 &&
+            (cursor[3] == '\0' || cursor[3] == ' ' || cursor[3] == '\t'))
+        {
+            gEnabled = 0;
+            Log("Fake value disabled; the built-in counter will use its live value.");
+            return;
+        }
+
+        int minimum = 0;
+        int maximum = 0;
+        if (!ParseFps(&cursor, &minimum))
         {
             Log("Usage: fakefps <value> | fakefps <min> <max> | fakefps off");
             return;
         }
 
-        if (first == "off" || first == "OFF" || first == "Off")
+        SkipSpaces(&cursor);
+        if (*cursor == '\0')
         {
-            gEnabled.store(false);
-            Log("Fake value disabled; the built-in counter will use its live value.");
-            return;
+            maximum = minimum;
         }
-
-        try
+        else
         {
-            size_t used = 0;
-            const int minimum = std::stoi(first, &used);
-            if (used != first.size() || minimum < 0 || minimum > kMaxAcceptedFps)
-                throw std::invalid_argument("invalid minimum");
-
-            if (!(input >> second))
+            if (!ParseFps(&cursor, &maximum))
             {
-                gMinimum.store(minimum);
-                gMaximum.store(minimum);
-                gCurrentFakeValue = minimum;
-                gLastRangeChange = GetTickCount();
-                gEnabled.store(true);
-                if (gFpsValue)
-                    *gFpsValue = static_cast<float>(minimum);
-
-                std::ostringstream message;
-                message << "Fixed value set to " << minimum << ".";
-                Log(message.str().c_str());
+                Log("Invalid range. Use whole numbers from 0 to 16777216.");
                 return;
             }
 
-            if (input >> extra)
+            SkipSpaces(&cursor);
+            if (*cursor != '\0' || maximum < minimum)
             {
-                Log("Usage: fakefps <value> | fakefps <min> <max> | fakefps off");
+                Log("Invalid range. The second number must be >= the first.");
                 return;
             }
-
-            used = 0;
-            const int maximum = std::stoi(second, &used);
-            if (used != second.size() || maximum < 0 || maximum > kMaxAcceptedFps || maximum < minimum)
-                throw std::invalid_argument("invalid maximum");
-
-            gMinimum.store(minimum);
-            gMaximum.store(maximum);
-            gCurrentFakeValue = minimum;
-            gLastRangeChange = 0; // choose a random value on the next game-loop tick
-            gEnabled.store(true);
-
-            std::ostringstream message;
-            message << "Random range set to " << minimum << " - " << maximum << ".";
-            Log(message.str().c_str());
         }
-        catch (...)
-        {
-            Log("Invalid value. Use whole numbers from 0 to 16777216; max must be >= min.");
-        }
+
+        gMinimum = minimum;
+        gMaximum = maximum;
+        gCurrentFakeValue = minimum;
+        gLastRangeChange = 0;
+        gRandomState = GetTickCount() ^ 0xA341316Cu;
+        gEnabled = 1;
+
+        if (gFpsValue && minimum == maximum)
+            *gFpsValue = static_cast<float>(minimum);
+
+        char message[128]{};
+        if (minimum == maximum)
+            std::snprintf(message, sizeof(message), "Fixed value set to %d.", minimum);
+        else
+            std::snprintf(message, sizeof(message), "Random range set to %d - %d.", minimum, maximum);
+        Log(message);
     }
 
     void __stdcall MainLoop()
@@ -143,12 +161,12 @@ namespace
             gSf.registerConsoleCommand("fakefps", SetTargetFromCommand);
             gSf.setConsoleCommandDescription(
                 "fakefps",
-                "Set the built-in SAMPFUNCS FPS value: fakefps <value> | <min> <max> | off");
+                "Set built-in SAMPFUNCS FPS value: fakefps <value> | <min> <max> | off");
             registered = true;
-            Log("Loaded. Keep using the built-in 'fps' command to show/hide its original indicator.");
+            Log("Loaded. Use the original 'fps' command to show or hide its counter.");
         }
 
-        if (!gEnabled.load())
+        if (!gEnabled)
             return;
 
         if (!gFpsValue)
@@ -158,14 +176,15 @@ namespace
             return;
 
         const DWORD now = GetTickCount();
-        const int minimum = gMinimum.load();
-        const int maximum = gMaximum.load();
+        const int minimum = gMinimum;
+        const int maximum = gMaximum;
 
-        if (minimum != maximum && (gLastRangeChange == 0 ||
-            static_cast<DWORD>(now - gLastRangeChange) >= kRangeChangeIntervalMs))
+        if (minimum != maximum &&
+            (gLastRangeChange == 0 ||
+             static_cast<DWORD>(now - gLastRangeChange) >= kRangeChangeIntervalMs))
         {
-            std::uniform_int_distribution<int> distribution(minimum, maximum);
-            gCurrentFakeValue = distribution(gRandom);
+            const std::uint32_t span = static_cast<std::uint32_t>(maximum - minimum) + 1u;
+            gCurrentFakeValue = minimum + static_cast<int>(NextRandom() % span);
             gLastRangeChange = now;
         }
         else if (minimum == maximum)
@@ -173,17 +192,16 @@ namespace
             gCurrentFakeValue = minimum;
         }
 
-        // Write the same backing float read by SAMPFUNCS' own FPS getter.
-        // No text, sprite, overlay, or extra draw call is created.
+        // Write the same backing float read by SAMPFUNCS' own getter.
+        // No overlay, textdraw, sprite, or additional draw call is created.
         *gFpsValue = static_cast<float>(gCurrentFakeValue);
     }
 }
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
 {
-    if (reason == DLL_PROCESS_ATTACH)
+    if (reason == 1 /* DLL_PROCESS_ATTACH */)
     {
-        gSelf = module;
         DisableThreadLibraryCalls(module);
         gSf.initPlugin(MainLoop, module);
     }
