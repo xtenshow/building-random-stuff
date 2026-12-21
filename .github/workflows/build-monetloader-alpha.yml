@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - name: Checkout integration project
+        uses: actions/checkout@v4
+
       - name: Verify source and Alpha backend readiness
         shell: bash
         run: |
@@ -25,9 +28,6 @@ jobs:
           test -f monetloader-alpha/upstream/MonetLoaderOSS/cpp/main.cpp
           test -f monetloader-alpha/config/alpha-profile.json
           grep -q '"multiplayer_backend": "alpha"' monetloader-alpha/config/alpha-profile.json
-
-      - name: Checkout integration project
-        uses: actions/checkout@v4
 
       - name: Install Android NDK and CMake
         shell: bash
