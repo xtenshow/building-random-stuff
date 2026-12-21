@@ -16,6 +16,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - name: Verify source and Alpha backend readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s monetloader-alpha/SOURCE_READY
+          test -f monetloader-alpha/upstream/MonetLoaderOSS/CMakeLists.txt
+          test -f monetloader-alpha/upstream/MonetLoaderOSS/cpp/main.cpp
+          test -f monetloader-alpha/config/alpha-profile.json
+          grep -q '"multiplayer_backend": "alpha"' monetloader-alpha/config/alpha-profile.json
+
       - name: Checkout integration project
         uses: actions/checkout@v4
 
@@ -89,21 +99,9 @@ jobs:
           Keep the matching original ABI copies when integrating this bundle.
           EOF
 
-          # Use optional-SAMP fallback until real Alpha hook signatures/offsets
-          # are validated. The MonetLoader core and all Lua modules stay enabled.
-          cat > "$OUT/Android/media/com.alphamobile.game/monetloader/compat/profile.json" <<'EOF'
-          {
-            "gtasa_name": "libGTASA.so",
-            "compat_scripts": [],
-            "profile_name": "Alpha Mobile compatibility baseline - multiplayer hooks pending",
-            "samp_name": "libmultiplayer.so",
-            "receiveignorerpc_pattern": "",
-            "cnetgame_ctor_pattern": "",
-            "rakclientinterface_netgame_offset": 0,
-            "use_samp_touch_workaround": false,
-            "nveventinsertnewest_offset": 0
-          }
-          EOF
+          # Use the reviewed Alpha profile created with the complete backend.
+          cp "$ROOT/monetloader-alpha/config/alpha-profile.json" \
+             "$OUT/Android/media/com.alphamobile.game/monetloader/compat/profile.json"
 
           cat > "$OUT/README-INTEGRATION.txt" <<'EOF'
           Alpha Mobile / MonetLoader native bundle
