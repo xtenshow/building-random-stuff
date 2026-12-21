@@ -28,13 +28,18 @@ jobs:
           path: upstream/MonetLoaderOSS
           persist-credentials: false
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android NDK and CMake
+        shell: bash
         run: |
-          sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: Build full MonetLoader for both ABIs
         shell: bash
@@ -58,8 +63,8 @@ jobs:
               -DANDROID_PLATFORM=android-26 \
               -DANDROID_STL=c++_shared \
               -DCMAKE_BUILD_TYPE=Release
-
             echo "::endgroup::"
+
             echo "::group::Compile $ABI"
             cmake --build "$BUILD" --config Release --parallel 2
             echo "::endgroup::"
@@ -81,22 +86,18 @@ jobs:
             cp "$CXX_SHARED" "$OUT/lib/$ABI/libc++_shared.so"
           done
 
-          # Keep the complete upstream Lua-side distribution: modules, helper
-          # libraries and scripts are not pruned for a single use case.
+          # Keep the complete upstream Lua-side distribution.
           cp -a "$SRC/dist/." "$OUT/Android/media/com.alphamobile.game/monetloader/"
 
-          # Alpha's original APK already ships libbass.so for both ABIs.
-          # Record it as an APK-provided runtime dependency rather than
-          # replacing it with a different BASS binary.
+          # Alpha's original APK provides libbass.so and libbass_ssl.so.
           cat > "$OUT/ALPHA-APK-PROVIDED-LIBRARIES.txt" <<'EOF'
           The original Alpha Mobile APK provides libbass.so and libbass_ssl.so
           for armeabi-v7a and arm64-v8a. MonetLoader loads libbass.so at runtime.
           Keep the matching original ABI copies when integrating this bundle.
           EOF
 
-          # Full MonetLoader core is retained. Until Alpha's private
-          # Multiplayer/RakNet layout is validated, use the optional-SAMP
-          # fallback instead of guessing offsets or hook signatures.
+          # Use optional-SAMP fallback until real Alpha hook signatures/offsets
+          # are validated. The MonetLoader core and all Lua modules stay enabled.
           cat > "$OUT/Android/media/com.alphamobile.game/monetloader/compat/profile.json" <<'EOF'
           {
             "gtasa_name": "libGTASA.so",
@@ -113,31 +114,22 @@ jobs:
 
           cat > "$OUT/README-INTEGRATION.txt" <<'EOF'
           Alpha Mobile / MonetLoader native bundle
-          =========================================
 
-          This bundle contains the unpruned MonetLoader 3.8.0 native core for:
-            - armeabi-v7a
-            - arm64-v8a
+          Full MonetLoader 3.8.0 native core for armeabi-v7a and arm64-v8a.
 
           APK integration:
-            1. Merge lib/<ABI> contents into the APK's matching lib/<ABI> directory.
-            2. Preserve Alpha's existing libbass.so and libbass_ssl.so.
-            3. Add a Java/Smali System.loadLibrary("monetloader") call after
-               Alpha successfully loads its multiplayer library.
-            4. Copy Android/media/com.alphamobile.game/monetloader into shared
-               external media storage for the app.
+          1. Merge lib/<ABI> into the APK's matching lib/<ABI> directory.
+          2. Preserve Alpha's existing libbass.so and libbass_ssl.so.
+          3. Add System.loadLibrary("monetloader") after Alpha loads multiplayer.
+          4. Copy Android/media/com.alphamobile.game/monetloader to the app's
+             shared external media directory.
 
-          Runtime dependencies included in each ABI:
-            - libmonetloader.so
-            - libluajit-5.1.so
-            - libc++_shared.so
+          Included per ABI: libmonetloader.so, libluajit-5.1.so,
+          libc++_shared.so. The complete upstream dist/ tree is also included.
 
-          Multiplayer note:
-          MonetLoader's full Lua/game/GUI modules are built. Alpha-specific
-          RakHook/RPC/NetGame hooks are intentionally not given guessed
-          signatures or offsets. The compatibility profile allows the
-          optional-SAMP fallback until that backend is reverse-engineered
-          and validated against Alpha's libmultiplayer.so.
+          Alpha-specific RakHook/RPC/NetGame hooks are not assigned guessed
+          signatures or offsets. The optional-SAMP fallback remains in place
+          until a dedicated backend is validated against libmultiplayer.so.
           EOF
 
       - name: Verify bundle contents and ELF dependencies
