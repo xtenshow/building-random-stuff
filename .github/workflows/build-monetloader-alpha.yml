@@ -5,8 +5,7 @@ on:
     branches:
       - monetloader-alpha-build
     paths:
-      - ".github/workflows/build-monetloader-alpha.yml"
-      - "monetloader-alpha/**"
+      - "monetloader-alpha/SOURCE_READY"
   workflow_dispatch:
 
 permissions:
@@ -20,14 +19,6 @@ jobs:
       - name: Checkout integration project
         uses: actions/checkout@v4
 
-      - name: Checkout full MonetLoader source
-        uses: actions/checkout@v4
-        with:
-          repository: xefinity/MonetLoaderOSS
-          ref: main
-          path: upstream/MonetLoaderOSS
-          persist-credentials: false
-
       - name: Install Android NDK and CMake
         shell: bash
         run: |
@@ -37,7 +28,7 @@ jobs:
           test -x "$SDKMANAGER"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          yes | "$SDKMANAGER" --licenses >/dev/null
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" --install "ndk;27.2.12479018" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
@@ -46,7 +37,9 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="$GITHUB_WORKSPACE"
-          SRC="$ROOT/upstream/MonetLoaderOSS"
+          SRC="$ROOT/monetloader-alpha/upstream/MonetLoaderOSS"
+          test -f "$SRC/CMakeLists.txt"
+          test -f "$SRC/cpp/main.cpp"
           OUT="$ROOT/monetloader-alpha/bundle"
           TOOLCHAIN="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
           HOST_TAG="linux-x86_64"
