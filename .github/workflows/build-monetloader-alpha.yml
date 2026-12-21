@@ -1,0 +1,167 @@
+name: Build MonetLoader for Alpha Mobile
+
+on:
+  push:
+    branches:
+      - monetloader-alpha-build
+    paths:
+      - ".github/workflows/build-monetloader-alpha.yml"
+      - "monetloader-alpha/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-native-bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout integration project
+        uses: actions/checkout@v4
+
+      - name: Checkout full MonetLoader source
+        uses: actions/checkout@v4
+        with:
+          repository: xefinity/MonetLoaderOSS
+          ref: main
+          path: upstream/MonetLoaderOSS
+          persist-credentials: false
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and CMake
+        run: |
+          sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build full MonetLoader for both ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE"
+          SRC="$ROOT/upstream/MonetLoaderOSS"
+          OUT="$ROOT/monetloader-alpha/bundle"
+          TOOLCHAIN="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+          HOST_TAG="linux-x86_64"
+
+          mkdir -p "$OUT/lib/armeabi-v7a" "$OUT/lib/arm64-v8a"
+          mkdir -p "$OUT/Android/media/com.alphamobile.game/monetloader/compat"
+
+          for ABI in armeabi-v7a arm64-v8a; do
+            echo "::group::Configure $ABI"
+            BUILD="$ROOT/build/$ABI"
+            cmake -S "$SRC" -B "$BUILD" \
+              -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
+              -DANDROID_ABI="$ABI" \
+              -DANDROID_PLATFORM=android-26 \
+              -DANDROID_STL=c++_shared \
+              -DCMAKE_BUILD_TYPE=Release
+
+            echo "::endgroup::"
+            echo "::group::Compile $ABI"
+            cmake --build "$BUILD" --config Release --parallel 2
+            echo "::endgroup::"
+
+            LOADER="$(find "$BUILD" -type f -name 'libmonetloader.so' -print -quit)"
+            test -n "$LOADER"
+            cp "$LOADER" "$OUT/lib/$ABI/libmonetloader.so"
+
+            LUA="$SRC/lib/lua/bin/$ABI/shared_release/libluajit-5.1.so"
+            test -f "$LUA"
+            cp "$LUA" "$OUT/lib/$ABI/libluajit-5.1.so"
+
+            case "$ABI" in
+              arm64-v8a) TRIPLE="aarch64-linux-android" ;;
+              armeabi-v7a) TRIPLE="arm-linux-androideabi" ;;
+            esac
+            CXX_SHARED="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/sysroot/usr/lib/$TRIPLE/libc++_shared.so"
+            test -f "$CXX_SHARED"
+            cp "$CXX_SHARED" "$OUT/lib/$ABI/libc++_shared.so"
+          done
+
+          # Keep the complete upstream Lua-side distribution: modules, helper
+          # libraries and scripts are not pruned for a single use case.
+          cp -a "$SRC/dist/." "$OUT/Android/media/com.alphamobile.game/monetloader/"
+
+          # Alpha's original APK already ships libbass.so for both ABIs.
+          # Record it as an APK-provided runtime dependency rather than
+          # replacing it with a different BASS binary.
+          cat > "$OUT/ALPHA-APK-PROVIDED-LIBRARIES.txt" <<'EOF'
+          The original Alpha Mobile APK provides libbass.so and libbass_ssl.so
+          for armeabi-v7a and arm64-v8a. MonetLoader loads libbass.so at runtime.
+          Keep the matching original ABI copies when integrating this bundle.
+          EOF
+
+          # Full MonetLoader core is retained. Until Alpha's private
+          # Multiplayer/RakNet layout is validated, use the optional-SAMP
+          # fallback instead of guessing offsets or hook signatures.
+          cat > "$OUT/Android/media/com.alphamobile.game/monetloader/compat/profile.json" <<'EOF'
+          {
+            "gtasa_name": "libGTASA.so",
+            "compat_scripts": [],
+            "profile_name": "Alpha Mobile compatibility baseline - multiplayer hooks pending",
+            "samp_name": "libmultiplayer.so",
+            "receiveignorerpc_pattern": "",
+            "cnetgame_ctor_pattern": "",
+            "rakclientinterface_netgame_offset": 0,
+            "use_samp_touch_workaround": false,
+            "nveventinsertnewest_offset": 0
+          }
+          EOF
+
+          cat > "$OUT/README-INTEGRATION.txt" <<'EOF'
+          Alpha Mobile / MonetLoader native bundle
+          =========================================
+
+          This bundle contains the unpruned MonetLoader 3.8.0 native core for:
+            - armeabi-v7a
+            - arm64-v8a
+
+          APK integration:
+            1. Merge lib/<ABI> contents into the APK's matching lib/<ABI> directory.
+            2. Preserve Alpha's existing libbass.so and libbass_ssl.so.
+            3. Add a Java/Smali System.loadLibrary("monetloader") call after
+               Alpha successfully loads its multiplayer library.
+            4. Copy Android/media/com.alphamobile.game/monetloader into shared
+               external media storage for the app.
+
+          Runtime dependencies included in each ABI:
+            - libmonetloader.so
+            - libluajit-5.1.so
+            - libc++_shared.so
+
+          Multiplayer note:
+          MonetLoader's full Lua/game/GUI modules are built. Alpha-specific
+          RakHook/RPC/NetGame hooks are intentionally not given guessed
+          signatures or offsets. The compatibility profile allows the
+          optional-SAMP fallback until that backend is reverse-engineered
+          and validated against Alpha's libmultiplayer.so.
+          EOF
+
+      - name: Verify bundle contents and ELF dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/monetloader-alpha/bundle"
+          for ABI in armeabi-v7a arm64-v8a; do
+            DIR="$OUT/lib/$ABI"
+            test -s "$DIR/libmonetloader.so"
+            test -s "$DIR/libluajit-5.1.so"
+            test -s "$DIR/libc++_shared.so"
+            readelf -d "$DIR/libmonetloader.so" > "$OUT/$ABI-dynamic.txt"
+            grep -q 'libluajit-5.1.so' "$OUT/$ABI-dynamic.txt"
+            grep -q 'libc++_shared.so' "$OUT/$ABI-dynamic.txt"
+          done
+          test -s "$OUT/Android/media/com.alphamobile.game/monetloader/compat/profile.json"
+          test -d "$OUT/Android/media/com.alphamobile.game/monetloader/lib"
+          (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/AlphaMobile-MonetLoader-NativeBundle.zip" .)
+
+      - name: Upload native bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlphaMobile-MonetLoader-NativeBundle
+          path: AlphaMobile-MonetLoader-NativeBundle.zip
+          if-no-files-found: error
+          retention-days: 30
