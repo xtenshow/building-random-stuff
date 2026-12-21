@@ -1,0 +1,78 @@
+name: Vendor complete MonetLoader source
+
+on:
+  push:
+    branches:
+      - monetloader-alpha-build
+    paths:
+      - ".github/workflows/vendor-monetloader-source.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  vendor-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout integration repository
+        uses: actions/checkout@v4
+        with:
+          ref: monetloader-alpha-build
+          fetch-depth: 0
+
+      - name: Checkout complete upstream MonetLoaderOSS
+        uses: actions/checkout@v4
+        with:
+          repository: xefinity/MonetLoaderOSS
+          ref: main
+          path: upstream-source
+          persist-credentials: false
+
+      - name: Vendor complete source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/upstream-source"
+          DEST="$GITHUB_WORKSPACE/monetloader-alpha/upstream/MonetLoaderOSS"
+
+          test -f "$SRC/CMakeLists.txt"
+          test -f "$SRC/LICENSE"
+          test -f "$SRC/cpp/main.cpp"
+          test -f "$SRC/cpp/script/script_manager.cpp"
+          test -d "$SRC/lib"
+          test -d "$SRC/dist"
+          test -d "$SRC/example"
+
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          rsync -a --delete --exclude='.git' "$SRC/" "$DEST/"
+
+          test ! -e "$DEST/.git"
+          test -f "$DEST/CMakeLists.txt"
+          test -f "$DEST/cpp/CMakeLists.txt"
+          test -f "$DEST/cpp/main.cpp"
+          test -f "$DEST/lib/lua/bin/arm64-v8a/shared_release/libluajit-5.1.so"
+          test -f "$DEST/lib/lua/bin/armeabi-v7a/shared_release/libluajit-5.1.so"
+
+          FILE_COUNT="$(find "$DEST" -type f | wc -l)"
+          echo "Vendored files: $FILE_COUNT"
+          test "$FILE_COUNT" -gt 1000
+
+          printf 'Upstream repository: https://github.com/xefinity/MonetLoaderOSS\n' > "$DEST/UPSTREAM.md"
+          printf 'Upstream commit: %s\n' "$(git -C "$SRC" rev-parse HEAD)" >> "$DEST/UPSTREAM.md"
+          printf 'Vendored file count: %s\n' "$FILE_COUNT" >> "$DEST/UPSTREAM.md"
+
+      - name: Commit complete source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add monetloader-alpha/upstream/MonetLoaderOSS
+          if git diff --cached --quiet; then
+            echo "Upstream source snapshot is already current."
+            exit 0
+          fi
+          git commit -m "Vendor complete MonetLoaderOSS source snapshot [skip ci]"
+          git push origin HEAD:monetloader-alpha-build
