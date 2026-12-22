@@ -1,0 +1,135 @@
+name: Build MonetLoader Alpha Mobile
+
+on:
+  push:
+    branches:
+      - monetloader-alpha-ci-20261222
+    paths:
+      - "MonetLoaderAlpha/**"
+      - ".github/workflows/build-monetloader-alpha.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build \${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi:
+          - arm64-v8a
+          - armeabi-v7a
+
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+        with:
+          path: control
+
+      - name: Checkout pinned MonetLoaderOSS source
+        uses: actions/checkout@v4
+        with:
+          repository: xefinity/MonetLoaderOSS
+          ref: 9fa9fdb305634e6012734e7e10c38bb9bff2a9cd
+          path: monetloader
+          persist-credentials: false
+
+      - name: Validate and apply Alpha patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATCH_DIR="$GITHUB_WORKSPACE/control/MonetLoaderAlpha/patches"
+          git -C monetloader apply --check "$PATCH_DIR/0001-alpha-profile.patch"
+          git -C monetloader apply "$PATCH_DIR/0001-alpha-profile.patch"
+          git -C monetloader apply --check "$PATCH_DIR/0002-alpha-multiplayer.patch"
+          git -C monetloader apply "$PATCH_DIR/0002-alpha-multiplayer.patch"
+          echo "Alpha patches applied successfully."
+
+      - name: Install Android NDK and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            ndk;27.2.12479018
+            cmake;3.31.6
+
+      - name: Set Android NDK path
+        shell: bash
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build zip
+
+      - name: Configure MonetLoader
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S monetloader -B "build-\${{ matrix.abi }}" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="\${{ matrix.abi }}" \
+            -DANDROID_PLATFORM=android-26 \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build MonetLoader
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build "build-\${{ matrix.abi }}" --parallel 2
+          LIBMONET="$(find "build-\${{ matrix.abi }}" -type f -name 'libmonetloader.so' -print -quit)"
+          test -n "$LIBMONET"
+          echo "LIBMONET=$LIBMONET" >> "$GITHUB_ENV"
+
+      - name: Package native libraries and Android data
+        shell: bash
+        run: |
+          set -euo pipefail
+          ABI="\${{ matrix.abi }}"
+          case "$ABI" in
+            arm64-v8a) TRIPLE="aarch64-linux-android" ;;
+            armeabi-v7a) TRIPLE="arm-linux-androideabi" ;;
+            *) echo "Unsupported ABI: $ABI"; exit 1 ;;
+          esac
+
+          OUT="$GITHUB_WORKSPACE/package-$ABI"
+          mkdir -p "$OUT/lib/$ABI" "$OUT/Android/media/com.alphamobile.game/monetloader"
+
+          cp "$LIBMONET" "$OUT/lib/$ABI/libmonetloader.so"
+          cp "monetloader/lib/lua/bin/$ABI/shared_release/libluajit-5.1.so" "$OUT/lib/$ABI/libluajit-5.1.so"
+
+          CXX_RUNTIME="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$TRIPLE/libc++_shared.so"
+          test -f "$CXX_RUNTIME"
+          cp "$CXX_RUNTIME" "$OUT/lib/$ABI/libc++_shared.so"
+
+          cp -a monetloader/dist "$OUT/Android/media/com.alphamobile.game/monetloader/"
+          cp -a monetloader/example "$OUT/Android/media/com.alphamobile.game/monetloader/"
+
+          cat > "$OUT/INSTALL_FA.txt" <<'EOF'
+          MonetLoader for Alpha Mobile 1.6
+
+          Native libraries:
+          Copy the files in lib/<ABI>/ into the APK's matching lib/<ABI>/ directory.
+
+          Java integration:
+          Immediately after System.loadLibrary("multiplayer"), add:
+              System.loadLibrary("monetloader");
+
+          Android data:
+          Copy the contents under Android/media/com.alphamobile.game/monetloader
+          to the same location on the device.
+
+          This is a native-library build package, not a rebuilt or signed APK.
+          Device runtime testing is still required.
+          EOF
+
+          (cd "$GITHUB_WORKSPACE" && zip -qr "MonetLoader-Alpha-1.6-$ABI.zip" "package-$ABI")
+
+      - name: Upload ABI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonetLoader-Alpha-1.6-\${{ matrix.abi }}
+          path: MonetLoader-Alpha-1.6-\${{ matrix.abi }}.zip
+          if-no-files-found: error
+          retention-days: 30
