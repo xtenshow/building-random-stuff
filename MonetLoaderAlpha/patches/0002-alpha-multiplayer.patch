@@ -232,5 +232,5 @@ index 0000000..0000001 100644
  {
 +  if (!rci)
 +    return;
-   h_rci_rpc(rci, bs, priority, reliability, ordering_channel, false, RakNet::UNASSIGNED_NETWORK_ID, nullptr);
+   h_rci_rpc(rci, &id, bs, priority, reliability, ordering_channel, false, RakNet::UNASSIGNED_NETWORK_ID, nullptr);
  }
