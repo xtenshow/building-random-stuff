@@ -1,0 +1,1 @@
+Trigger a fresh Android dual-ABI build after adding the explicit verified sol2 metadata getter transformation in the workflow.
