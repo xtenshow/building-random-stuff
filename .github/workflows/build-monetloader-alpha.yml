@@ -50,9 +50,7 @@ jobs:
       - name: Install Android NDK and CMake
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            ndk;27.2.12479018
-            cmake;3.31.6
+          packages: ndk;27.2.12479018 cmake;3.31.6
 
       - name: Set NDK path and install Ninja/ZIP
         shell: bash
