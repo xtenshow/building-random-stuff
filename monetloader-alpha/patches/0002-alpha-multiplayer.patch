@@ -1,0 +1,236 @@
+diff --git a/cpp/compat.h b/cpp/compat.h
+index 0000000..0000001 100644
+--- a/cpp/compat.h
++++ b/cpp/compat.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <cstdint>
+ #include <string>
+ #include <vector>
+ 
+@@ -12,6 +13,7 @@ namespace compat {
+ inline std::string profile_name;
+ 
+ inline std::string samp_name;
++inline std::uintptr_t cnetgame_global_offset;
+ inline std::string receiveignorerpc_pattern;
+ inline std::string cnetgame_ctor_pattern;
+ inline std::uintptr_t rakclientinterface_netgame_offset;
+diff --git a/cpp/compat.cpp b/cpp/compat.cpp
+index 0000000..0000001 100644
+--- a/cpp/compat.cpp
++++ b/cpp/compat.cpp
+@@ -17,22 +17,24 @@ void set_default_profile(rapidjson::Document& doc)
+   doc["gtasa_name"].SetString("libGTASA.so", doc.GetAllocator());
+   doc["compat_scripts"].SetArray();
+ 
+ #if INTPTR_MAX == INT64_MAX
+-  doc["profile_name"].SetString("Alpha Mobile 1.6 ARM64 - base hooks only", doc.GetAllocator());
++  doc["profile_name"].SetString("Alpha Mobile 1.6 ARM64 - CNetGame global + RCI vtable", doc.GetAllocator());
+   doc["samp_name"].SetString("libmultiplayer.so", doc.GetAllocator());
++  doc["cnetgame_global_offset"] = 0x1301608;
+   doc["receiveignorerpc_pattern"] = "";
+   doc["cnetgame_ctor_pattern"] = "";
+   doc["rakclientinterface_netgame_offset"] = 0;
+   doc["use_samp_touch_workaround"] = false;
+   doc["nveventinsertnewest_offset"] = 0x0;
+ #else
+-  doc["profile_name"].SetString("Alpha Mobile 1.6 ARM32 - base hooks only", doc.GetAllocator());
++  doc["profile_name"].SetString("Alpha Mobile 1.6 ARM32 - CNetGame global + RCI vtable", doc.GetAllocator());
+   doc["samp_name"].SetString("libmultiplayer.so", doc.GetAllocator());
++  doc["cnetgame_global_offset"] = 0x1077828;
+   doc["receiveignorerpc_pattern"] = "";
+   doc["cnetgame_ctor_pattern"] = "";
+   doc["rakclientinterface_netgame_offset"] = 0;
+   doc["use_samp_touch_workaround"] = false;
+   doc["nveventinsertnewest_offset"] = 0;
+ #endif
+ }
+ }
+@@ -91,5 +93,6 @@ void compat::init()
+   const char* s_profile_name = "profile_name";
+   const char* s_samp_name = "samp_name";
++  const char* s_cnetgame_global_offset = "cnetgame_global_offset";
+   const char* s_receiveignorerpc_pattern = "receiveignorerpc_pattern";
+   const char* s_cnetgame_ctor_pattern = "cnetgame_ctor_pattern";
+   const char* s_rakclientinterface_netgame_offset = "rakclientinterface_netgame_offset";
+@@ -100,6 +103,7 @@ void compat::init()
+       || !doc.HasMember(s_compat_scripts) || !doc[s_compat_scripts].IsArray()
+       || !doc.HasMember(s_profile_name) || !doc[s_profile_name].IsString()
+       || !doc.HasMember(s_samp_name) || !doc[s_samp_name].IsString()
++      || !doc.HasMember(s_cnetgame_global_offset) || !doc[s_cnetgame_global_offset].IsNumber()
+       || !doc.HasMember(s_receiveignorerpc_pattern) || !doc[s_receiveignorerpc_pattern].IsString()
+       || !doc.HasMember(s_cnetgame_ctor_pattern) || !doc[s_cnetgame_ctor_pattern].IsString()
+       || !doc.HasMember(s_rakclientinterface_netgame_offset) || !doc[s_rakclientinterface_netgame_offset].IsNumber()
+@@ -124,5 +128,6 @@ void compat::init()
+   profile_name = doc[s_profile_name].GetString();
+   samp_name = doc[s_samp_name].GetString();
++  cnetgame_global_offset = static_cast<std::uintptr_t>(doc[s_cnetgame_global_offset].GetUint64());
+   receiveignorerpc_pattern = doc[s_receiveignorerpc_pattern].GetString();
+   cnetgame_ctor_pattern = doc[s_cnetgame_ctor_pattern].GetString();
+   rakclientinterface_netgame_offset = static_cast<std::uintptr_t>(doc[s_rakclientinterface_netgame_offset].GetDouble());
+diff --git a/cpp/main.cpp b/cpp/main.cpp
+index 0000000..0000001 100644
+--- a/cpp/main.cpp
++++ b/cpp/main.cpp
+@@ -29,5 +29,63 @@
+ 
+ namespace {
+ #if SAMP_MODE >= 1
++// Alpha Mobile 1.6 keeps the active CNetGame* in a per-ABI global inside
++// libmultiplayer.so. Its first field is the RakClientInterface*.
++bool is_alpha_samp_code(std::uintptr_t address)
++{
++  const auto& libraries = monethook::library_map::get();
++  const auto it = libraries.find(lib_manager::samp_path);
++  if (it == libraries.end())
++    return false;
++
++  for (const auto& segment : it->second.segments) {
++    if (segment.x && address >= segment.start && address < segment.end)
++      return true;
++  }
++  return false;
++}
++
++void poll_alpha_multiplayer()
++{
++  if (compat::cnetgame_global_offset == 0 || lib_manager::samp_base == 0)
++    return;
++
++  static RakClientInterface* active_client = nullptr;
++  auto** netgame_slot = reinterpret_cast<void**>(lib_manager::samp_base + compat::cnetgame_global_offset);
++  void* netgame = *netgame_slot;
++
++  if (!netgame) {
++    if (active_client) {
++      rakhook::init(nullptr, 0);
++      active_client = nullptr;
++    }
++    return;
++  }
++
++  auto* client = *reinterpret_cast<RakClientInterface**>(
++      reinterpret_cast<std::uintptr_t>(netgame) + compat::rakclientinterface_netgame_offset);
++  if (!client || !client->vtbl || !client->vtbl->Send || !client->vtbl->RPC || !client->vtbl->Receive) {
++    if (active_client) {
++      rakhook::init(nullptr, 0);
++      active_client = nullptr;
++    }
++    return;
++  }
++
++  const auto receive = reinterpret_cast<std::uintptr_t>(client->vtbl->Receive);
++  if (!is_alpha_samp_code(reinterpret_cast<std::uintptr_t>(client->vtbl->Send))
++      || !is_alpha_samp_code(reinterpret_cast<std::uintptr_t>(client->vtbl->RPC))
++      || !is_alpha_samp_code(receive))
++    return;
++
++  if (client != active_client) {
++    // Receive is hooked through the RakClientInterface vtable. This avoids
++    // depending on Alpha's stripped/private ReceiveIgnoreRPC symbol.
++    rakhook::init(client, receive);
++    active_client = client;
++    logger::log<logger::LV_SYSTEM, false>(nullptr, "{}", "Alpha RakClientInterface detected; vtable hook setup attempted");
++  }
++}
++
+ // ------ NetInfo ------
+ bool g_can_process_netinfo = false;
+@@ -189,5 +247,6 @@ void h_cgame_process()
+   process_touch();
+   game::audiostream_sync::process();
++  poll_alpha_multiplayer();
+   rakhook::process(); // Safe to call even before RakHook is initialized since it only checks queue which is filled after init
+   game::netinfo::process();
+   o_cgame_process();
+@@ -380,6 +439,18 @@ void do_init()
+ #endif
+ 
+ #if SAMP_MODE >= 1
++  if (compat::cnetgame_global_offset != 0) {
++    // Alpha does not export the upstream CNetGame/ReceiveIgnoreRPC symbols.
++    // NetInfo's GTA-side hooks are still available and independent of them.
++    o_crunningscript_process = { crunningscript_process, h_crunningscript_process };
++    o_crunningscript_process.apply();
++    o_cworld_add = { cworld_add, h_cworld_add };
++    o_cworld_add.apply();
++    o_cworld_remove = { cworld_remove, h_cworld_remove };
++    o_cworld_remove.apply();
++    o_and_touchevent = { lib_manager::got_and_touchevent, h_and_touchevent };
++    o_and_touchevent.apply();
++  } else {
+   // Alpha Mobile's libmultiplayer.so is not the libsamp.so used by the
+   // upstream default profile. Do not scan or hook it until every required
+   // signature and the CNetGame -> RakClientInterface offset are verified.
+@@ -447,4 +518,5 @@ void do_init()
+ #endif
+   }
++  }
+ #endif
+ }
+@@ -475,5 +547,7 @@ bool check_libs_loaded()
+   if (lib_manager::gtasa_base != 0
+ #if SAMP_MODE == 2
+       && lib_manager::samp_base != 0
++#elif SAMP_MODE == 1
++      && (compat::cnetgame_global_offset == 0 || lib_manager::samp_base != 0)
+ #endif
+   ) {
+diff --git a/cpp/game/rakhook.cpp b/cpp/game/rakhook.cpp
+index 0000000..0000001 100644
+--- a/cpp/game/rakhook.cpp
++++ b/cpp/game/rakhook.cpp
+@@ -497,4 +497,13 @@ void rakhook::init(RakClientInterface* client, std::uintptr_t recv_ignore_rpc)
+ {
++  // The Alpha runtime can replace CNetGame/RakClientInterface across reconnects.
++  // Once the code hooks are installed, only refresh the current object pointer.
++  if (inited) {
++    rci = client;
++    return;
++  }
++  if (!client || !client->vtbl || !client->vtbl->Send || !client->vtbl->RPC || !recv_ignore_rpc)
++    return;
++
+   rci = client;
+   o_rci_send = { reinterpret_cast<std::uintptr_t>(rci->vtbl->Send), h_rci_send };
+   o_rci_send.apply();
+@@ -520,4 +529,9 @@ void rakhook::process()
+ 
+   std::lock_guard<std::mutex> lock { main_thread_mutex };
+ 
++  if (!rci) {
++    main_thread_queue.clear();
++    return;
++  }
++
+   processing_other_thread = true;
+@@ -562,9 +576,13 @@ void rakhook::send::packet(RakNet::BitStream* bs, RakNet::PacketPriority priority, RakNet::PacketReliability reliability, char ordering_channel)
+ {
++  if (!rci)
++    return;
+   rakhook::process(); // Ensure relative order
+   o_rci_send(rci, bs, priority, reliability, ordering_channel);
+ }
+ 
+ void rakhook::send::packet_invoke_handlers(RakNet::BitStream* bs, RakNet::PacketPriority priority, RakNet::PacketReliability reliability, char ordering_channel)
+ {
++  if (!rci)
++    return;
+   h_rci_send(rci, bs, priority, reliability, ordering_channel);
+ }
+ 
+ void rakhook::send::rpc(int id, RakNet::BitStream* bs, RakNet::PacketPriority priority, RakNet::PacketReliability reliability, char ordering_channel)
+ {
++  if (!rci)
++    return;
+   rakhook::process(); // Ensure relative order
+   o_rci_rpc(rci, &id, bs, priority, reliability, ordering_channel, false, RakNet::UNASSIGNED_NETWORK_ID, nullptr);
+ }
+ 
+ void rakhook::send::rpc_invoke_handlers(int id, RakNet::BitStream* bs, RakNet::PacketPriority priority, RakNet::PacketReliability reliability, char ordering_channel)
+ {
++  if (!rci)
++    return;
+   h_rci_rpc(rci, &id, bs, priority, reliability, ordering_channel, false, RakNet::UNASSIGNED_NETWORK_ID, nullptr);
+ }
