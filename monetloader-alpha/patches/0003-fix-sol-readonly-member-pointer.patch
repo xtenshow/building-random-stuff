@@ -2,7 +2,7 @@ diff --git a/cpp/script/script_manager.cpp b/cpp/script/script_manager.cpp
 index 0000000..0000001 100644
 --- a/cpp/script/script_manager.cpp
 +++ b/cpp/script/script_manager.cpp
-@@ -675,12 +675,12 @@ void lua::script_manager::register_script_info_functions(script& s)
+@@ -675,7 +675,7 @@ void lua::script_manager::register_script_info_functions(script& s)
        sol::no_constructor,
        sol::meta_function::equal_to, sol::object(state, sol::in_place, &script::lua_info::operator==),
        "this", sol::readonly_property([&s = s]() { return s.info; }),
