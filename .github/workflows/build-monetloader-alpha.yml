@@ -39,13 +39,16 @@ jobs:
           test -f "$SRC/cpp/main.cpp"
           test -f "$PATCHES/0001-alpha-profile.patch"
           test -f "$PATCHES/0002-alpha-multiplayer.patch"
+          test -f "$PATCHES/0003-fix-sol-readonly-member-pointer.patch"
 
           git -C "$SRC" apply --check "$PATCHES/0001-alpha-profile.patch"
           git -C "$SRC" apply "$PATCHES/0001-alpha-profile.patch"
           git -C "$SRC" apply --check "$PATCHES/0002-alpha-multiplayer.patch"
           git -C "$SRC" apply "$PATCHES/0002-alpha-multiplayer.patch"
+          git -C "$SRC" apply --check "$PATCHES/0003-fix-sol-readonly-member-pointer.patch"
+          git -C "$SRC" apply "$PATCHES/0003-fix-sol-readonly-member-pointer.patch"
 
-          echo "Both Alpha patches applied successfully."
+          echo "All Alpha and Clang compatibility patches applied successfully."
 
       - name: Install Android NDK and CMake
         uses: android-actions/setup-android@v3
