@@ -12,7 +12,8 @@ import java.util.Locale
  * by the launcher. This policy intentionally fails closed.
  */
 object ModFilePolicy {
-    private const val PREFS_NAME = "alpha_launcher_file_policy"
+    private fun preferences(context: Context) =
+        context.getSharedPreferences("${context.packageName}_preferences", Context.MODE_PRIVATE)
 
     const val KEY_DISABLE_OPTIONAL_FILE_CHECK = "disable_optional_file_check"
     const val KEY_PRESERVE_USER_MODS = "preserve_user_mods"
@@ -26,12 +27,10 @@ object ModFilePolicy {
     )
 
     fun optionalFileCheckDisabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DISABLE_OPTIONAL_FILE_CHECK, false)
+        preferences(context).getBoolean(KEY_DISABLE_OPTIONAL_FILE_CHECK, false)
 
     fun preserveUserMods(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_PRESERVE_USER_MODS, true)
+        preferences(context).getBoolean(KEY_PRESERVE_USER_MODS, true)
 
     /** Skip optional manifest scan/cleanup, but not required-file repair. */
     fun shouldRunOptionalFileCheck(context: Context): Boolean =
