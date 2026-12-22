@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <androidx.preference.SwitchPreferenceCompat
+        android:key="preserve_user_mods"
+        android:title="محافظت از مودهای نصب‌شده"
+        android:summary="فایل‌های مود و فایل‌های ناشناس به‌عنوان فایل اضافی حذف نشوند."
+        android:defaultValue="true" />
+
+    <androidx.preference.SwitchPreferenceCompat
+        android:key="disable_optional_file_check"
+        android:title="غیرفعال‌کردن بررسی فایل‌های اضافی"
+        android:summary="اسکن و پاک‌سازی اختیاری فایل‌ها توسط لانچر را رد می‌کند؛ بررسی فایل‌های ضروری بازی جداگانه باقی می‌ماند."
+        android:defaultValue="false" />
+
+</androidx.preference.PreferenceScreen>
