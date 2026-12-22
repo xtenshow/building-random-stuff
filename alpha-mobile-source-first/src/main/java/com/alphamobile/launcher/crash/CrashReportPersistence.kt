@@ -55,7 +55,13 @@ object CrashReportPersistence {
 
         val version = runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            "${info.versionName ?: "unknown"} (${info.longVersionCode})"
+            @Suppress("DEPRECATION")
+            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                info.versionCode.toLong()
+            }
+            "${info.versionName ?: "unknown"} ($versionCode)"
         }.getOrDefault("unknown")
 
         FileWriter(target, false).use { writer ->
