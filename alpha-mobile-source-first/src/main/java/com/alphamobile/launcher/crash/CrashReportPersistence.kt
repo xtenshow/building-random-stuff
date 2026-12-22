@@ -44,9 +44,12 @@ object CrashReportPersistence {
         }
     }
 
+    @JvmStatic
+    fun getReportFile(context: Context): File =
+        reportFile ?: File(context.filesDir, "crash-reports/last_crash_report.txt")
+
     private fun persist(context: Context, thread: Thread, error: Throwable) {
-        val target = reportFile
-            ?: File(context.filesDir, "crash-reports/last_crash_report.txt")
+        val target = getReportFile(context)
         target.parentFile?.let { if (!it.exists()) it.mkdirs() }
 
         val timestamp = SimpleDateFormat(
