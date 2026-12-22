@@ -6,3 +6,5 @@ MonetLoader upstream source: available in monetloader-alpha/upstream/MonetLoader
 File scan behavior: call sites identified by DEX symbols; exact deletion implementation needs original source or deeper bytecode review.
 Crash logging: AlphaLogcat / CrashLogFiles / last_crash_report.txt already exist in APK; fallback JVM exception persistence source added.
 Native crash logging: existing AlphaLogcat path must remain enabled.
+GitHub source branch: alpha-mobile-source-first-20261222
+Build workflow: intentionally not triggered.
