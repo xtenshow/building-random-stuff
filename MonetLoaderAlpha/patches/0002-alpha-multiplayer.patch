@@ -181,7 +181,7 @@ diff --git a/cpp/game/rakhook.cpp b/cpp/game/rakhook.cpp
 index 0000000..0000001 100644
 --- a/cpp/game/rakhook.cpp
 +++ b/cpp/game/rakhook.cpp
-@@ -497,3 +497,12 @@ void rakhook::init(RakClientInterface* client, std::uintptr_t recv_ignore_rpc)
+@@ -497,4 +497,13 @@ void rakhook::init(RakClientInterface* client, std::uintptr_t recv_ignore_rpc)
  {
 +  // The Alpha runtime can replace CNetGame/RakClientInterface across reconnects.
 +  // Once the code hooks are installed, only refresh the current object pointer.
