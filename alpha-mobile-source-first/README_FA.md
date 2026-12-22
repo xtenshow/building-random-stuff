@@ -20,3 +20,5 @@
 فایل موجود، APK کامپایل‌شده بود، نه پروژهٔ Android Studio. APK شامل DEX، منابع و کتابخانه‌های native است؛ سورس اصلی Kotlin/Java و Gradle را در بر ندارد. بنابراین این بسته سورس ادغام و کدهای قابل بازبینی را فراهم می‌کند، اما ادعا نمی‌کند سورس اصیل کامل لانچر از APK بازیابی شده یا این قطعه‌ها به‌تنهایی قابل بیلد هستند.
 
 سورس MonetLoaderOSS در `monetloader-alpha/upstream/MonetLoaderOSS` از قبل در همین ریپازیتوری موجود است و روی commit `9fa9fdb305634e6012734e7e10c38bb9bff2a9cd` قفل شده.
+
+برای اتصال fallback کرش، راهنمای `integration/CrashReportPersistence_integration.md` را ببینید. این fallback باید بعد از راه‌اندازی Crashlytics نصب شود و فایلش به آرشیو اشتراک `CrashLogFiles` اضافه شود.
