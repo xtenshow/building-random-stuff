@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Build \${{ matrix.abi }}
+    name: Build ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -58,18 +58,18 @@ jobs:
           set -euo pipefail
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           sudo apt-get update
-          sudo apt-get install -y ninja-build zip
+          sudo apt-get install -y zip
 
       - name: Configure MonetLoader
         shell: bash
         run: |
           set -euo pipefail
           SRC="$GITHUB_WORKSPACE/monetloader-alpha/upstream/MonetLoaderOSS"
-          BUILD="$GITHUB_WORKSPACE/build-\${{ matrix.abi }}"
+          BUILD="$GITHUB_WORKSPACE/build-${{ matrix.abi }}"
 
-          cmake -S "$SRC" -B "$BUILD" -G Ninja \
+          cmake -S "$SRC" -B "$BUILD" \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI="\${{ matrix.abi }}" \
+            -DANDROID_ABI="${{ matrix.abi }}" \
             -DANDROID_PLATFORM=android-26 \
             -DANDROID_STL=c++_shared \
             -DCMAKE_BUILD_TYPE=Release
@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BUILD="$GITHUB_WORKSPACE/build-\${{ matrix.abi }}"
+          BUILD="$GITHUB_WORKSPACE/build-${{ matrix.abi }}"
           cmake --build "$BUILD" --parallel 2
 
           LIBMONET="$(find "$BUILD" -type f -name 'libmonetloader.so' -print -quit)"
@@ -90,7 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ABI="\${{ matrix.abi }}"
+          ABI="${{ matrix.abi }}"
           SRC="$GITHUB_WORKSPACE/monetloader-alpha/upstream/MonetLoaderOSS"
           OUT="$GITHUB_WORKSPACE/package-$ABI"
 
@@ -140,7 +140,7 @@ jobs:
       - name: Upload ABI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MonetLoader-Alpha-1.6-\${{ matrix.abi }}
-          path: MonetLoader-Alpha-1.6-\${{ matrix.abi }}.zip
+          name: MonetLoader-Alpha-1.6-${{ matrix.abi }}
+          path: MonetLoader-Alpha-1.6-${{ matrix.abi }}.zip
           if-no-files-found: error
           retention-days: 30
